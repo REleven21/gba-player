@@ -1,0 +1,72 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+env:
+  # Versi mGBA yang di-compile sebagai core libretro. Ganti jika perlu.
+  MGBA_REF: "0.10.5"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Jika ada project.zip di root repo, isinya dipakai sebagai proyek.
+      # Ini memudahkan upload dari HP (cukup 1 file zip + file workflow ini).
+      - name: Tentukan folder proyek
+        run: |
+          if [ -f project.zip ]; then
+            mkdir -p _proj
+            unzip -oq project.zip -d _proj
+            dir=$(dirname "$(find _proj -name settings.gradle.kts | head -n1)")
+            echo "PROJECT_DIR=$GITHUB_WORKSPACE/$dir" >> "$GITHUB_ENV"
+          else
+            echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build core mGBA (libretro) untuk arm64
+        run: |
+          git clone --depth 1 --branch "$MGBA_REF" https://github.com/mgba-emu/mgba.git "$RUNNER_TEMP/mgba"
+          cmake -S "$RUNNER_TEMP/mgba" -B "$RUNNER_TEMP/mgba-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_LIBRETRO=ON \
+            -DBUILD_QT=OFF -DBUILD_SDL=OFF \
+            -DBUILD_GL=OFF -DBUILD_GLES2=OFF -DBUILD_GLES3=OFF \
+            -DBUILD_TEST=OFF -DBUILD_EXAMPLE=OFF \
+            -DUSE_FFMPEG=OFF -DUSE_PNG=OFF -DUSE_LIBZIP=OFF -DUSE_MINIZIP=OFF \
+            -DUSE_LZMA=OFF -DUSE_SQLITE3=OFF -DUSE_ELF=OFF -DUSE_DISCORD_RPC=OFF \
+            -DUSE_EPOXY=OFF -DUSE_EDITLINE=OFF -DUSE_LUA=OFF
+          cmake --build "$RUNNER_TEMP/mgba-build" -j"$(nproc)"
+          so=$(find "$RUNNER_TEMP/mgba-build" -name 'libmgba_libretro.so' | head -n1)
+          test -n "$so" || { echo "libmgba_libretro.so tidak ditemukan"; exit 1; }
+          mkdir -p "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a"
+          cp "$so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
+          ls -l "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gba-player-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          
