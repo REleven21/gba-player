@@ -49,11 +49,12 @@ jobs:
             -DUSE_FFMPEG=OFF -DUSE_PNG=OFF -DUSE_LIBZIP=OFF -DUSE_MINIZIP=OFF \
             -DUSE_LZMA=OFF -DUSE_SQLITE3=OFF -DUSE_ELF=OFF -DUSE_DISCORD_RPC=OFF \
             -DUSE_EPOXY=OFF -DUSE_EDITLINE=OFF -DUSE_LUA=OFF
-          cmake --build "$RUNNER_TEMP/mgba-build" -j"$(nproc)"
-          so=$(find "$RUNNER_TEMP/mgba-build" -name 'libmgba_libretro.so' | head -n1)
-          test -n "$so" || { echo "libmgba_libretro.so tidak ditemukan"; exit 1; }
+          cmake --build "$RUNNER_TEMP/mgba-build" --target mgba_libretro -j"$(nproc)"
+          # mGBA menamai hasilnya "mgba_libretro.so" (tanpa awalan lib); Android butuh awalan lib.
+          so=$(find "$RUNNER_TEMP/mgba-build" -name '*mgba_libretro.so' | head -n1)
+          test -n "$so" || { echo "mgba_libretro.so tidak ditemukan"; find "$RUNNER_TEMP/mgba-build" -name '*.so'; exit 1; }
           mkdir -p "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a"
-          cp "$so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
+          cp "$so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libmgba_libretro.so"
           ls -l "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
 
       - uses: gradle/actions/setup-gradle@v4
