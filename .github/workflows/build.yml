@@ -57,6 +57,38 @@ jobs:
           cp "$so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libmgba_libretro.so"
           ls -l "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
 
+      # Core multiplayer: fork mGBA Splitscreen (2 GBA terhubung dalam satu core).
+      # Jika langkah ini gagal, APK tetap jadi dan hanya fitur multiplayer yang tidak aktif.
+      - name: Build core multiplayer (mGBA Splitscreen)
+        continue-on-error: true
+        run: |
+          set -x
+          sudo apt-get install -y patchelf || true
+          git clone --depth 1 https://github.com/Spuds0588/mgba-splitscreen.git "$RUNNER_TEMP/mgba-link"
+          cmake -S "$RUNNER_TEMP/mgba-link" -B "$RUNNER_TEMP/mgba-link-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_LIBRETRO=ON \
+            -DBUILD_QT=OFF -DBUILD_SDL=OFF \
+            -DBUILD_GL=OFF -DBUILD_GLES2=OFF -DBUILD_GLES3=OFF \
+            -DBUILD_TEST=OFF -DBUILD_EXAMPLE=OFF \
+            -DUSE_FFMPEG=OFF -DUSE_PNG=OFF -DUSE_LIBZIP=OFF -DUSE_MINIZIP=OFF \
+            -DUSE_LZMA=OFF -DUSE_SQLITE3=OFF -DUSE_ELF=OFF -DUSE_DISCORD_RPC=OFF \
+            -DUSE_EPOXY=OFF -DUSE_EDITLINE=OFF -DUSE_LUA=OFF
+          cmake --build "$RUNNER_TEMP/mgba-link-build" -j"$(nproc)"
+          so=$(find "$RUNNER_TEMP/mgba-link-build" -name '*libretro*.so' | head -n1)
+          test -n "$so" || { echo "core multiplayer tidak ditemukan"; find "$RUNNER_TEMP/mgba-link-build" -name '*.so'; exit 1; }
+          mkdir -p "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a"
+          cp "$so" "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libmgba_link_libretro.so"
+          # Nama internal harus unik agar tidak bentrok dengan core mGBA biasa.
+          patchelf --set-soname libmgba_link_libretro.so "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/libmgba_link_libretro.so" || true
+
+      - name: Ringkasan library native
+        run: ls -l "$PROJECT_DIR/app/src/main/jniLibs/arm64-v8a/"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
@@ -70,4 +102,3 @@ jobs:
         with:
           name: gba-player-debug-apk
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-          
